@@ -734,5 +734,22 @@ class PruebaHorarios(unittest.TestCase):
         self.assertIn("ida 8:20 AM · vuelta 1:45 PM", texto)
 
 
+class PruebaMejoras(unittest.TestCase):
+    def test_podar_estado_limita_revisiones(self):
+        estado = {"revisiones": [{"i": i} for i in range(150)]}
+        b.estado_bot.podar_estado(estado, max_revisiones=120)
+        self.assertEqual(len(estado["revisiones"]), 120)
+        self.assertEqual(estado["revisiones"][0]["i"], 30)
+
+    def test_rotar_log_recorta_archivo_grande(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "bot.log"
+            log.write_text("\n".join(f"linea {i}" for i in range(100)) + "\n")
+            b.estado_bot.rotar_log(log, max_bytes=100)
+            lineas = log.read_text().splitlines()
+            self.assertEqual(len(lineas), 50)
+            self.assertEqual(lineas[0], "linea 50")
+
+
 if __name__ == "__main__":
     unittest.main()

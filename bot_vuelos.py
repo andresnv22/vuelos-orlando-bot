@@ -30,6 +30,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import estado_bot
+import grafica
+
 # ---------------- Configuración ----------------
 # "recordatorios" (suena en el iPhone vía iCloud, solo desde el Mac), "gmail" (desde la nube) o "correo" (app Mail)
 AVISAR_POR = os.environ.get("AVISAR_POR", "recordatorios")
@@ -72,27 +75,12 @@ ESTADO = CARPETA / "estado.json"
 
 def cargar_estado():
     """Lee estado.json de forma segura ante archivos vacíos o corruptos."""
-    if not ESTADO.exists():
-        return {}
-    try:
-        return json.loads(ESTADO.read_text())
-    except Exception as e:
-        print(f"Aviso: estado.json corrupto o ilegible ({e}), inicializando estado limpio.")
-        return {}
+    return estado_bot.cargar_estado(ESTADO)
 
 
 def guardar_estado(estado):
-    """Guarda estado.json atómicamente para prevenir corrupción si el proceso se interrumpe."""
-    try:
-        tmp = ESTADO.with_suffix(".tmp")
-        tmp.write_text(json.dumps(estado, indent=2))
-        os.replace(tmp, ESTADO)
-    except Exception as e:
-        print(f"Aviso: guardado atómico falló ({e}), intentando guardado directo.")
-        try:
-            ESTADO.write_text(json.dumps(estado, indent=2))
-        except Exception:
-            pass
+    """Guarda estado.json atómicamente y poda historial antiguo."""
+    estado_bot.guardar_estado(estado, ESTADO)
 
 
 def revisiones_omitidas(estado, ahora):
@@ -151,10 +139,10 @@ def _campo(numero, valor):
 
 
 def url_busqueda(salida, regreso):
-    """Búsqueda de Google Flights de ida y vuelta, solo directos y solo AEROLINEAS, para PASAJEROS adultos.
+    """Búsqueda de Google Flights de ida y vuelta, solo directos y AEROLINEAS, para PASAJEROS adultos.
     Es la misma que abre el link del correo, así ves exactamente lo que vio el bot."""
     def tramo(fecha, desde, hasta):
-        return _campo(3, _campo(2, fecha.isoformat()) + _campo(5, 0)  # 5 = máximo de escalas
+        return _campo(3, _campo(2, fecha.isoformat()) + _campo(5, 0)
                       + b"".join(_campo(6, a) for a in AEROLINEAS)
                       + _campo(13, _campo(1, 1) + _campo(2, desde)) + _campo(14, _campo(1, 1) + _campo(2, hasta)))
     datos = (_campo(1, 28) + _campo(2, 2) + tramo(salida, "BOG", "MCO") + tramo(regreso, "MCO", "BOG")
@@ -785,53 +773,7 @@ AYUDA_RESERVA = (
 
 def grafica_png(estado):
     """Gráfica del mejor precio total en cada revisión, con la línea de tu tope. PNG o None."""
-    try:
-        puntos = []
-        for r in estado.get("revisiones", []):
-            try:
-                if r.get("fecha", "").startswith("20") and r.get("mejor") is not None:
-                    puntos.append((datetime.fromisoformat(r["fecha"]), float(r["mejor"]) / 1e6))
-            except (ValueError, TypeError):
-                continue
-        if len(puntos) < 2:
-            return None
-        import io
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.dates as mdates
-        import matplotlib.pyplot as plt
-    except (ImportError, Exception):
-        return None
-
-    try:
-        fig, ax = plt.subplots(figsize=(7, 3), dpi=120)
-        ax.plot([p[0] for p in puntos], [p[1] for p in puntos], color="#1a73e8", linewidth=2, marker="o", markersize=3,
-                label=f'Precio "desde" en la búsqueda (no es el final)')
-        reales = []
-        for r in estado.get("revisiones", []):
-            try:
-                if r.get("real") and r.get("fecha", "").startswith("20"):
-                    reales.append((datetime.fromisoformat(r["fecha"]), float(r["real"]) / 1e6))
-            except (ValueError, TypeError):
-                continue
-        if reales:
-            ax.scatter([p[0] for p in reales], [p[1] for p in reales], color="#e8710a", s=18, zorder=3,
-                       label="Precio real en la aerolínea (cuando se revisó)")
-        ax.axhline(UMBRAL_TOTAL / 1e6, color="#d93025", linestyle="--", linewidth=1.5, label="Tu tope")
-        ax.set_ylabel("Millones COP ida y vuelta")
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%d/%m"))
-        ax.grid(alpha=0.3)
-        ax.legend(loc="upper left", fontsize=8, frameon=False)
-        for borde in ("top", "right"):
-            ax.spines[borde].set_visible(False)
-        fig.tight_layout()
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png")
-        plt.close(fig)
-        return buf.getvalue()
-    except Exception as e:
-        print(f"No se pudo generar la gráfica: {type(e).__name__}: {e}")
-        return None
+    return grafica.grafica_png(estado, UMBRAL_TOTAL)
 
 
 def html_correo(intro, vuelos, con_grafica):
@@ -1043,6 +985,7 @@ def probar_aviso():
 
 
 def main():
+    estado_bot.rotar_log(CARPETA / "bot.log")
     if "--probar-aviso" in sys.argv:
         ok = probar_aviso()
         print("Aviso de prueba enviado" if ok else "El aviso de prueba falló")
@@ -1158,7 +1101,11 @@ def main():
             None,
         ))
     if not vuelos:
-        motivo = "Google pidió verificación (captcha)" if bloqueado else "Google Flights no devolvió resultados"
+        motivo = (
+            "Google pidió verificación (captcha)"
+            if bloqueado
+            else "Google Flights no devolvió resultados (posible cambio de selectores/estructura en Google Flights)"
+        )
         print(f"Sin resultados: {motivo}")
         # Un solo aviso de error por día; no se intenta saltar el captcha.
         if estado["ultimo_aviso_error"] != hoy:
