@@ -1,16 +1,12 @@
 # ✈️ Bot de precios: Bogotá → Orlando
 
 Vigila los vuelos **directos** de Bogotá (BOG) a Orlando (MCO) en diciembre de 2026 y avisa por correo
-**solo cuando el precio de verdad vale la pena**. Corre solo en GitHub Actions, así que no depende de
-que ningún computador esté prendido.
-
-![Pruebas](https://github.com/andresnv22/vuelos-orlando-bot/actions/workflows/pruebas.yml/badge.svg)
+**solo cuando el precio de verdad vale la pena**. Corre solo en el servidor de Oracle (systemd), así que no
+depende de que ningún computador esté prendido ni de que GitHub Actions se digne a ejecutarse.
 
 ## Qué hace
 
-- Cada 3 horas, de 6am a 9pm hora de Colombia, busca en Google Flights. Lo despierta un
-  [despertador](#despertador) a las 6, 9, 12, 3, 6 y 9 en punto. El horario propio de GitHub
-  (cada media hora, una sola revisión por franja de 3 horas) queda de respaldo, porque GitHub se salta muchas corridas:
+- Cada 3 horas, de 6am a 9pm hora de Colombia, busca en Google Flights:
   - las **fechas ideales** (22 → 27 dic) y las cercanas (hasta 2 días antes o después, de 4 a 7 noches);
   - solo vuelos **directos de Avianca y LATAM** (sin Frontier), para **4 pasajeros**, con precios en **COP**.
     El filtro va en la búsqueda misma: si Frontier entra, Google arma el "desde" de LATAM o Avianca con la
@@ -24,7 +20,7 @@ que ningún computador esté prendido.
   una sesión nueva del navegador (si ya tiene el link, lo abre directo sin repetir la búsqueda).
 - Antes de avisar, **vuelve a leer el precio** con el mismo link que va en el correo, en otra sesión. Avisa con
   esa segunda lectura y solo si también queda bajo el tope (el 11/11 Google mostró un rato $8.986.800 que a
-  los 15 minutos ya era $10.430.880). De la página que confirmó el precio queda una captura en el artefacto **capturas**.
+  los 15 minutos ya era $10.430.880). De la página que confirmó el precio queda una captura en `capturas/`.
 - Manda un correo con diseño, botones para **reservar en la web oficial** de Avianca o LATAM, el link a
   **la misma búsqueda que hizo el bot** y una **gráfica** de cómo ha ido el precio (el "desde" de la búsqueda y, cuando se revisó, el precio real).
 
@@ -36,9 +32,7 @@ que ningún computador esté prendido.
 | ⬆️ **Subió el precio** | Una sola vez, cuando venía avisando y el precio real ya no está bajo el tope. Después no llega nada hasta que vuelva a bajar. |
 | ✈️ **Resumen del día** | A las 6pm, si ese día no salió otro aviso: el precio real más barato del día, para saber que el bot sigue vivo aunque el precio esté sobre el tope. |
 | ⚠️ **No se pudo revisar** / **no pude confirmar el precio real** | Google no devolvió resultados, o la página de la aerolínea no mostró el precio de una opción que en la búsqueda sale bajo el tope (máximo uno al día). |
-| ⚠️ **Se saltó una revisión** / **falló una revisión** | Si una franja termina sin registro, la siguiente ejecución lo avisa. Si el workflow falla, intenta avisar por Gmail. Si solo pudo revisar parte de la búsqueda, el aviso indica cuántas fechas u opciones quedaron pendientes. |
-
-Si un correo no se puede enviar, la corrida queda en rojo y GitHub avisa por correo a la cuenta del repositorio.
+| ⚠️ **Se saltó una revisión** / **falló una revisión** | Si una franja termina sin registro, la siguiente ejecución lo avisa. Si la unidad de systemd falla, `vuelos-bot-fallo.service` manda un correo mínimo. Si solo pudo revisar parte de la búsqueda, el aviso indica cuántas fechas u opciones quedaron pendientes. |
 
 ## Cambiar fechas, pasajeros o umbral
 
@@ -53,58 +47,64 @@ Todo está en [`config.json`](config.json); no hace falta tocar el código:
 | `aerolineas` | Aerolíneas que se buscan: código IATA y nombre como sale en Google (`AV` Avianca, `LA` LATAM). |
 | `umbral_total_cop` | Tope del precio ida y vuelta **para todos**: se avisa si queda por debajo (hoy 9.000.000). |
 
-El bot se apaga solo el día antes de la última salida posible (23 dic). Después hay que borrar el
-despertador en [claude.ai/code/routines](https://claude.ai/code/routines), que sigue sonando aunque ya no haya nada que revisar.
+El bot se apaga solo el día antes de la última salida posible (23 dic) y el timer sigue ahí sin hacer nada;
+después se puede desinstalar.
 
-## Secretos de GitHub
+## Servidor (Oracle)
 
-En **Settings → Secrets and variables → Actions**:
+- **Host:** `oracle-chambas` (alias SSH en `~/.ssh/config`).
+- **Código:** `/opt/vuelos-bot`, con su `.venv` y un `.env` con permisos `600` (correo y rutas).
+- **Timer:** `vuelos-bot.timer` dispara `vuelos-bot.service` a las 6, 9, 12, 15, 18 y 21 de Bogotá.
+  Si el servidor estuvo apagado, `Persistent=true` recupera la franja perdida al arrancar.
+- **Respaldo:** `vuelos-bot-backup.timer` copia `estado.json` y `config.json` cada día a las 9am a
+  `/home/ubuntu/backups/vuelos` (14 copias).
+- **Límite de memoria:** la unidad está acotada a 800 MB de RAM y 1.5 GB de swap para no tumbar el radar de
+  chambas cuando Chromium se pone pesado.
 
-| Secreto | Qué es |
+```bash
+# ver el estado y la próxima corrida
+ssh oracle-chambas "systemctl list-timers 'vuelos-bot*'; systemctl status vuelos-bot.timer --no-pager"
+
+# revisar ahora, a mano (manda correos de verdad)
+ssh oracle-chambas "sudo systemctl start vuelos-bot.service"
+
+# revisión sin correo ni historial (la misma que usa la validación)
+ssh oracle-chambas "sudo -u ubuntu bash -c 'set -a; . /opt/vuelos-bot/.env; set +a; \
+  cd /opt/vuelos-bot && .venv/bin/python bot_vuelos.py --dry-run'"
+
+# ver el log de la última corrida
+ssh oracle-chambas "journalctl -u vuelos-bot -n 80 --no-pager"
+```
+
+Los equipos/systemd viven en [`linux/`](linux/) y se reinstalan con:
+
+```bash
+sudo bash linux/instalar.sh
+```
+
+## Correo
+
+El `.env` del servidor define:
+
+| Clave | Qué es |
 |---|---|
+| `AVISAR_POR` | `gmail` (el bot manda por SMTP de Gmail). |
 | `GMAIL_USER` | Cuenta de Gmail que envía los correos. |
-| `GMAIL_APP_PASSWORD` | [Contraseña de aplicación](https://myaccount.google.com/apppasswords) de **esa misma** cuenta (16 letras). |
-| `EMAIL_TO` | *Opcional.* Destinatario de los avisos de precios y fallos. |
+| `GMAIL_APP_PASSWORD` | Contraseña de aplicación (16 letras) de **esa misma** cuenta. |
+| `EMAIL_TO` | Destinatario de los avisos (si falta, se manda a `GMAIL_USER`). |
+
+Para cambiarlos: editar `/opt/vuelos-bot/.env` (nunca se sube al repositorio).
 
 ## Probar a mano
 
-En la pestaña **Actions → Bot vuelos BOG-MCO → Run workflow** se puede elegir:
-
-- `prueba`: revisa 2 fechas y manda un correo de prueba con precios y links reales;
-- `resumen`: hace la revisión completa y manda el resumen;
-- `normal`: lo mismo que la corrida programada;
-- `auto`: como el horario, solo revisa si en esta franja de 3 horas todavía no ha revisado;
-- `diagnostico`: abre la página de reserva de cada fecha, mide cuánto tarda y hace la segunda lectura (`diagnostico.py`), sin correo ni historial.
-
-Cuando no sale un link de reserva, la corrida guarda lo que mostraba Google en el artefacto **capturas**
-(se descarga desde la corrida en la pestaña Actions; dura 7 días).
-
-## Despertador
-
-El horario de GitHub (`schedule`) se salta muchas corridas: el 2/11 no hizo ninguna entre las 2am y las 3pm.
-Por eso una rutina en la nube de Claude, **Despertador bot vuelos**
-([claude.ai/code/routines](https://claude.ai/code/routines)), empuja un commit vacío a la rama
-`claude/despertador` a las 6, 9, 12, 3, 6 y 9 en punto. Ese push lanza el workflow al instante; el workflow
-siempre usa el código y el historial de `main`, y la regla de una revisión por franja evita revisiones repetidas.
-
-La rutina gasta del uso de la cuenta de Claude: si ese uso está agotado a la hora en punto, no suena
-(pasó el 2/11 a las 6pm). Por eso hay un segundo despertador en el Mac,
-[`mac/com.vuelos-orlando.despertador.plist`](mac/com.vuelos-orlando.despertador.plist), que 10 minutos
-después (6:10, 9:10…) lanza el workflow en modo `auto`: si la rutina ya lo despertó, no hace nada. Funciona con
-el Mac prendido o dormido (si estaba dormido, corre al despertar). Se instala y se quita así:
-
 ```bash
-cp mac/com.vuelos-orlando.despertador.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.vuelos-orlando.despertador.plist
-launchctl bootout gui/$(id -u)/com.vuelos-orlando.despertador   # para quitarlo
+python bot_vuelos.py --dry-run        # revisión real sin enviar nada
+python bot_vuelos.py --resumen        # revisión completa + resumen
+python bot_vuelos.py --probar-aviso   # manda un correo de prueba con precios y links reales
+python diagnostico.py                 # abre la reserva de cada fecha y mide tiempos (sin correo)
 ```
 
-El horario de GitHub queda de respaldo, aunque casi no sirve: el 2/11 corrió 2 de unas 32 veces.
-
-## Máquina de GitHub
-
-El workflow usa `ubuntu-24.04` fijo y no `ubuntu-latest`: el 11/11 `ubuntu-latest` pasó a Ubuntu 26.04, donde
-Playwright 1.60 no puede instalar Chromium, y las corridas de las 6pm fallaron.
+Cuando no sale un link de reserva, la corrida guarda lo que mostraba Google en `capturas/`.
 
 ## Desarrollo
 
@@ -112,18 +112,19 @@ Playwright 1.60 no puede instalar Chromium, y las corridas de las 6pm fallaron.
 pip install -r requirements.txt
 python -m playwright install chromium
 python -m unittest discover -s tests -v   # pruebas con precios simulados
-python bot_vuelos.py --dry-run             # revisión real sin enviar nada
 ```
 
 Archivos:
 
 - `bot_vuelos.py`: el bot.
-- `notificar_fallo.py`: aviso mínimo por Gmail si una corrida de GitHub falla antes de que el bot pueda responder.
+- `notificar_fallo.py`: aviso mínimo por Gmail si falla una revisión.
+- `backup.py`: respaldo diario del historial.
 - `diagnostico.py`: revisa si las páginas de reserva cargan (modo `diagnostico`).
 - `config.json`: fechas, pasajeros y umbral.
 - `estado.json`: historial de precios; lo actualiza el bot en cada revisión.
-- `tests/`: pruebas automáticas; GitHub las corre en cada cambio.
-- `.github/workflows/`: horario del bot (`bot.yml`) y pruebas (`pruebas.yml`).
+- `tests/`: pruebas automáticas.
+- `linux/`: unidades de systemd, `.env.example` e instalador.
+- `mac/`: despertador viejo del Mac (ya no se usa; queda como referencia).
 
 Los precios vienen de Google Flights, que muestra las tarifas publicadas por las aerolíneas. Compra siempre en
 la web oficial de la aerolínea.

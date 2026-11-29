@@ -1,0 +1,11 @@
+[Unit]
+Description=Respaldo diario del historial de precios (9am Bogotá)
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 America/Bogota
+AccuracySec=5min
+Persistent=true
+Unit=vuelos-bot-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Aviso por correo cuando falla una revisión del bot de vuelos
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vuelos-bot
+EnvironmentFile=/opt/vuelos-bot/.env
+ExecStart=/opt/vuelos-bot/.venv/bin/python notificar_fallo.py

@@ -1,0 +1,12 @@
+[Unit]
+Description=Revisar precios de vuelos cada 3 h (6, 9, 12, 15, 18 y 21 en Bogotá)
+
+[Timer]
+# Las seis franjas que conoce el bot (HORAS_REVISION). El bot se apaga solo después del 23 dic.
+OnCalendar=*-*-* 06,09,12,15,18,21:00:00 America/Bogota
+AccuracySec=30s
+Persistent=true
+Unit=vuelos-bot.service
+
+[Install]
+WantedBy=timers.target

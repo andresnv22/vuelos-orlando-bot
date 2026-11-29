@@ -1,0 +1,19 @@
+[Unit]
+Description=Bot de precios de vuelos BOG-MCO (Google Flights)
+After=network-online.target
+Wants=network-online.target
+OnFailure=vuelos-bot-fallo.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vuelos-bot
+EnvironmentFile=/opt/vuelos-bot/.env
+ExecStart=/opt/vuelos-bot/.venv/bin/python -u bot_vuelos.py
+TimeoutStartSec=45min
+Nice=10
+# La máquina tiene 1 GB y comparte con el radar de chambas: se acota el cgroup para que,
+# si Chromium se desboca, systemd mate solo esta unidad y no al resto de servicios.
+MemoryMax=800M
+MemorySwapMax=1500M

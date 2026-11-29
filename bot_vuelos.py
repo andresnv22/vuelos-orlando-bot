@@ -36,7 +36,8 @@ import grafica
 # ---------------- Configuración ----------------
 # "recordatorios" (suena en el iPhone vía iCloud, solo desde el Mac), "gmail" (desde la nube) o "correo" (app Mail)
 AVISAR_POR = os.environ.get("AVISAR_POR", "recordatorios")
-EN_LA_NUBE = os.environ.get("GITHUB_ACTIONS") == "true"
+# Corre en la nube (GitHub Actions o el servidor de Oracle): headless, sin avisos del Mac.
+EN_LA_NUBE = (os.environ.get("EN_LA_NUBE") or os.environ.get("GITHUB_ACTIONS") or "").lower() == "true"
 CAPTURAS = os.environ.get("CAPTURAS")  # carpeta donde guardar lo que se veía cuando algo falla (GitHub la sube)
 LISTA_RECORDATORIOS = "Vuelos Orlando"
 EMAIL_TO = "andresxnz@outlook.com"

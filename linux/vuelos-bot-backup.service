@@ -1,0 +1,10 @@
+[Unit]
+Description=Respaldo diario del historial de precios del bot de vuelos
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vuelos-bot
+EnvironmentFile=/opt/vuelos-bot/.env
+ExecStart=/opt/vuelos-bot/.venv/bin/python backup.py
