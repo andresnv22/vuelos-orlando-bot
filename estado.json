@@ -1,10 +1,6 @@
 {
   "revisiones": [
     {
-      "fecha": "2026-11-04T09:02",
-      "mejor": 9751360
-    },
-    {
       "fecha": "2026-11-04T12:02",
       "mejor": 9751360
     },
@@ -548,6 +544,11 @@
     {
       "fecha": "2026-11-28T13:49",
       "mejor": 9841880
+    },
+    {
+      "fecha": "2026-11-28T19:27",
+      "mejor": 9841880,
+      "real": 9841880
     }
   ],
   "bajo_tope": false,
@@ -555,7 +556,7 @@
   "ultimo_aviso_error": "2026-11-27",
   "ultimo_aviso_mail": null,
   "revisiones_omitidas_pendientes": [],
-  "ultima_omision_notificada": "2026-11-28T06:00",
+  "ultima_omision_notificada": "2026-11-28T15:00",
   "fechas_pendientes": [],
   "reservas_pendientes": []
 }
