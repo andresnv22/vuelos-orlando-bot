@@ -124,7 +124,6 @@ Archivos:
 - `estado.json`: historial de precios; lo actualiza el bot en cada revisión.
 - `tests/`: pruebas automáticas.
 - `linux/`: unidades de systemd, `.env.example` e instalador.
-- `mac/`: despertador viejo del Mac (ya no se usa; queda como referencia).
 
 Los precios vienen de Google Flights, que muestra las tarifas publicadas por las aerolíneas. Compra siempre en
 la web oficial de la aerolínea.
