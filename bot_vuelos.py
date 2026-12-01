@@ -52,9 +52,10 @@ NOCHES_MIN, NOCHES_MAX = CONFIG["noches_min"], CONFIG["noches_max"]
 # Google arma el "desde" de LATAM o Avianca con la vuelta en Frontier, que son tiquetes separados.
 AEROLINEAS = CONFIG["aerolineas"]
 UMBRAL_TOTAL = CONFIG["umbral_total_cop"]  # COP ida y vuelta para todos: avisa si el precio queda por debajo
-MARGEN_DESDE = 1.05  # el "desde" a veces sale un poco más alto que el real: también se revisan esas fechas
+MARGEN_DESDE = 1.10  # el "desde" puede superar al precio final: comprobar también ofertas cercanas
 HORAS_REVISION = (6, 9, 12, 15, 18, 21)
-PRESUPUESTO_REVISION = 25 * 60  # deja tiempo para avisar y guardar el historial
+PRESUPUESTO_REVISION = 65 * 60  # Oracle dispone de tres horas entre revisiones
+RESERVA_CONFIRMACION = 15 * 60  # dejar tiempo para confirmar tarifas y enviar avisos
 # ------------------------------------------------
 
 # Primero tus fechas, después las cercanas.
@@ -213,10 +214,10 @@ def intentar_recargar_oops(page):
 
 
 def esperar_resultados(page, selector):
-    """Espera hasta 30 s a que aparezca `selector`. Si Google responde "Oops, something went wrong",
+    """Espera hasta 20 s a que aparezca `selector`. Si Google responde "Oops, something went wrong",
     intenta recargar una vez con el botón de Reload si está presente. Si aún así persiste, lanza ErrorDeGoogle."""
     recargado = False
-    for _ in range(60):
+    for _ in range(40):
         if hay_visible(page, page.locator(selector)):
             return
         cerrar_consentimiento(page)
@@ -231,9 +232,9 @@ def esperar_resultados(page, selector):
 
 def buscar(page, salida, regreso):
     """Devuelve (vuelos, insight_google, bloqueado)."""
-    for intento in range(3):  # Google a veces tarda, sobre todo al despertar el Mac
+    for intento in range(2):  # limitar el tiempo que una fecha puede bloquear a las demás
         try:
-            page.goto(url_busqueda(salida, regreso), wait_until="domcontentloaded", timeout=60000)
+            page.goto(url_busqueda(salida, regreso), wait_until="domcontentloaded", timeout=35000)
             cerrar_consentimiento(page)
             break
         except Exception as e:
@@ -250,7 +251,7 @@ def buscar(page, salida, regreso):
             # Reintento recargando si la carga inicial falló transitoriamente
             page.wait_for_timeout(2000)
             if hasattr(page, "reload"):
-                page.reload(wait_until="domcontentloaded", timeout=30000)
+                page.reload(wait_until="domcontentloaded", timeout=20000)
                 cerrar_consentimiento(page)
                 esperar_resultados(page, SEL_VUELO)
             else:
@@ -1023,11 +1024,14 @@ def main():
         browser, page = abrir_navegador(p)
         pendientes = {tuple(f) for f in estado["fechas_pendientes"]}
         fechas_ordenadas = sorted(COMBINACIONES, key=lambda f: (
-            (f[0].isoformat(), f[1].isoformat()) not in pendientes, f != FECHAS_IDEALES, f))
+            f != FECHAS_IDEALES,
+            (f[0].isoformat(), f[1].isoformat()) not in pendientes,
+            f,
+        ))
         for salida, regreso in fechas_ordenadas:
             if salida <= ahora.date():
                 continue
-            if bloqueado or time.monotonic() >= plazo:
+            if bloqueado or time.monotonic() >= plazo - RESERVA_CONFIRMACION:
                 fechas_sin_resultado.append((salida, regreso))
                 continue
             try:
@@ -1138,7 +1142,8 @@ def main():
                     f"{parcial} Lo vuelvo a intentar en la próxima revisión."
                 )
                 avisos.append((
-                    "⚠️ Bot vuelos BOG→MCO: no pude confirmar el precio real",
+                    ("⚠️ Bot vuelos BOG→MCO: no pude confirmar el precio real" if sin_confirmar
+                     else "⚠️ Bot vuelos BOG→MCO: revisión parcial de fechas"),
                     f"{intro}\n\n{cuerpo}",
                     f"{intro}\n\n{texto_recordatorio(vuelos)}",
                     {"ultimo_aviso_error": hoy},
