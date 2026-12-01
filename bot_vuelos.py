@@ -1036,7 +1036,9 @@ def main():
                 continue
             try:
                 encontrados, _, bloqueado = buscar(page, salida, regreso)
-                if not encontrados and not bloqueado:  # a veces no carga; se reintenta en una sesión nueva
+                if not encontrados and not bloqueado and (salida, regreso) == FECHAS_IDEALES:
+                    # Las fechas ideales merecen otro intento inmediato. Las demás se
+                    # guardan como pendientes para no bloquear toda la revisión.
                     page.context.close()
                     page = sesion_nueva(browser)
                     encontrados, _, bloqueado = buscar(page, salida, regreso)
