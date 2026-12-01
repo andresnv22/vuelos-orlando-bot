@@ -22,3 +22,4 @@ class PruebaSkyscanner(unittest.TestCase):
         self.assertIn("/261222/261227/", url)
         self.assertIn("adultsv2=4", url)
         self.assertIn("preferdirects=true", url)
+        self.assertIn("currency=COP", url)

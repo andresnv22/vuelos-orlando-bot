@@ -10,6 +10,7 @@ def url_busqueda(salida: date, regreso: date, pasajeros: int) -> str:
     return (
         f"https://www.skyscanner.com.co/transporte/vuelos/bog/mco/{ida}/{vuelta}/"
         f"?adultsv2={pasajeros}&cabinclass=economy&rtn=1&preferdirects=true"
+        "&currency=COP&market=CO&locale=es-CO"
     )
 
 
