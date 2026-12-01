@@ -11,7 +11,7 @@ Group=ubuntu
 WorkingDirectory=/opt/vuelos-bot
 EnvironmentFile=/opt/vuelos-bot/.env
 ExecStart=/opt/vuelos-bot/.venv/bin/python -u bot_vuelos.py
-TimeoutStartSec=75min
+TimeoutStartSec=90min
 Nice=10
 # La máquina tiene 1 GB y comparte con el radar de chambas: se acota el cgroup para que,
 # si Chromium se desboca, systemd mate solo esta unidad y no al resto de servicios.

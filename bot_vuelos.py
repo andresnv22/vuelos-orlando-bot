@@ -32,6 +32,7 @@ from playwright.sync_api import sync_playwright
 
 import estado_bot
 import grafica
+import skyscanner
 
 # ---------------- Configuración ----------------
 # "recordatorios" (suena en el iPhone vía iCloud, solo desde el Mac), "gmail" (desde la nube) o "correo" (app Mail)
@@ -54,8 +55,9 @@ AEROLINEAS = CONFIG["aerolineas"]
 UMBRAL_TOTAL = CONFIG["umbral_total_cop"]  # COP ida y vuelta para todos: avisa si el precio queda por debajo
 MARGEN_DESDE = 1.10  # el "desde" puede superar al precio final: comprobar también ofertas cercanas
 HORAS_REVISION = (6, 9, 12, 15, 18, 21)
-PRESUPUESTO_REVISION = 65 * 60  # Oracle dispone de tres horas entre revisiones
+PRESUPUESTO_REVISION = 75 * 60  # Oracle dispone de tres horas entre revisiones
 RESERVA_CONFIRMACION = 15 * 60  # dejar tiempo para confirmar tarifas y enviar avisos
+PRESUPUESTO_SEGUNDA_FUENTE = 4 * 60
 # ------------------------------------------------
 
 # Primero tus fechas, después las cercanas.
@@ -623,6 +625,15 @@ def detalle(vuelos, estado):
     if mejores_hist:
         minimo = min(mejores_hist)
         lineas.append(f"  Mínimo \"desde\" visto desde que empezó el bot: {cop(min(minimo, mejor['total']))}")
+    otra_fuente = estado.get("comparacion_skyscanner")
+    if otra_fuente and otra_fuente.get("fecha", "").startswith(datetime.now().date().isoformat()):
+        opcion = otra_fuente["mejor"]
+        lineas.append(
+            f"  Skyscanner (referencia para {PASAJEROS}, sin confirmar en la aerolínea): "
+            f"{cop(opcion['total'])} COP · {opcion['aerolinea']} · "
+            f"{fecha_corta(opcion['salida'])} → {fecha_corta(opcion['regreso'])}. "
+            f"Comparé {otra_fuente['fechas_comparadas']} fechas. {opcion['url']}"
+        )
 
     lineas += ["", "TOP 10 OPCIONES", "-" * 60]
     for i, v in enumerate(vuelos[:10], 1):
@@ -1023,8 +1034,34 @@ def main():
     with sync_playwright() as p:
         browser, page = abrir_navegador(p)
         pendientes = {tuple(f) for f in estado["fechas_pendientes"]}
+        estado["comparacion_skyscanner"] = None
+        cotizaciones_skyscanner = []
+        plazo_segunda_fuente = min(plazo - RESERVA_CONFIRMACION, time.monotonic() + PRESUPUESTO_SEGUNDA_FUENTE)
+        for salida, regreso in COMBINACIONES:
+            if salida <= ahora.date() or time.monotonic() >= plazo_segunda_fuente:
+                continue
+            opciones = skyscanner.buscar(page, salida, regreso, PASAJEROS)
+            if not opciones and (salida, regreso) == FECHAS_IDEALES:
+                print("Skyscanner no devolvió resultados fiables; sigo con Google Flights.")
+                break
+            cotizaciones_skyscanner.extend(opciones)
+        mejores_skyscanner = {}
+        for opcion in cotizaciones_skyscanner:
+            fecha = (opcion["salida"], opcion["regreso"])
+            mejores_skyscanner[fecha] = min(opcion["total"], mejores_skyscanner.get(fecha, float("inf")))
+        if cotizaciones_skyscanner:
+            mejor_sky = min(cotizaciones_skyscanner, key=lambda o: o["total"])
+            print(f"Skyscanner (referencia sin confirmar): {cop(mejor_sky['total'])} "
+                  f"{mejor_sky['aerolinea']} {mejor_sky['salida']} → {mejor_sky['regreso']}; "
+                  f"{len(mejores_skyscanner)} fechas comparadas")
+            estado["comparacion_skyscanner"] = {
+                "fecha": ahora.isoformat(timespec="minutes"),
+                "fechas_comparadas": len(mejores_skyscanner),
+                "mejor": {k: mejor_sky[k] for k in ("aerolinea", "total", "salida", "regreso", "url")},
+            }
         fechas_ordenadas = sorted(COMBINACIONES, key=lambda f: (
             f != FECHAS_IDEALES,
+            mejores_skyscanner.get((f[0].isoformat(), f[1].isoformat()), float("inf")) >= UMBRAL_TOTAL,
             (f[0].isoformat(), f[1].isoformat()) not in pendientes,
             f,
         ))
@@ -1196,6 +1233,14 @@ def main():
         print(f"\n{asunto}\n\n{corto if AVISAR_POR == 'recordatorios' else texto}")
         if dry_run:
             continue
+        otra_fuente = estado.get("comparacion_skyscanner")
+        if intro_html and otra_fuente:
+            opcion = otra_fuente["mejor"]
+            intro_html += (
+                f"\n\nSkyscanner: {cop(opcion['total'])} COP para {PASAJEROS} con {opcion['aerolinea']} "
+                f"({fecha_corta(opcion['salida'])} → {fecha_corta(opcion['regreso'])}); "
+                "referencia sin confirmar en la aerolínea."
+            )
         html = html_correo(intro_html, vuelos, png is not None) if intro_html and vuelos else None
         if avisar(asunto, texto, corto, html, png if html else None):
             estado.update(cambios)

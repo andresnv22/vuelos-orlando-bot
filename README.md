@@ -18,6 +18,10 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
   tarifa bajo el tope: confirma cada oferta candidata y avisa la mejor.
   Si una fecha no carga, lo intenta una vez más; si la página de reserva no carga, hasta 3 veces, cada una en
   una sesión nueva del navegador (si ya tiene el link, lo abre directo sin repetir la búsqueda).
+- Contrasta las fechas con **Skyscanner** para cuatro viajeros. Solo toma como referencia opciones con
+  ambos trayectos directos en Avianca o ambos en LATAM; descarta combinaciones con Frontier
+  y precios de un solo pasajero. La cotización de Skyscanner ayuda a priorizar fechas, pero no activa
+  una alerta de compra hasta que el bot confirme el precio de la aerolínea en la reserva.
 - Antes de avisar, **vuelve a leer el precio** con el mismo link que va en el correo, en otra sesión. Avisa con
   esa segunda lectura y solo si también queda bajo el tope (el 11/11 Google mostró un rato $8.986.800 que a
   los 15 minutos ya era $10.430.880). De la página que confirmó el precio queda una captura en `capturas/`.
@@ -120,6 +124,7 @@ Archivos:
 - `notificar_fallo.py`: aviso mínimo por Gmail si falla una revisión.
 - `backup.py`: respaldo diario del historial.
 - `diagnostico.py`: revisa si las páginas de reserva cargan (modo `diagnostico`).
+- `skyscanner.py`: segunda fuente indicativa para detectar y priorizar fechas, sin confirmar compras.
 - `config.json`: fechas, pasajeros y umbral.
 - `estado.json`: historial de precios; lo actualiza el bot en cada revisión.
 - `tests/`: pruebas automáticas.
