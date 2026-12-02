@@ -55,8 +55,8 @@ AEROLINEAS = CONFIG["aerolineas"]
 UMBRAL_TOTAL = CONFIG["umbral_total_cop"]  # COP ida y vuelta para todos: avisa si el precio queda por debajo
 MARGEN_DESDE = 1.10  # el "desde" puede superar al precio final: comprobar también ofertas cercanas
 HORAS_REVISION = (6, 9, 12, 15, 18, 21)
-PRESUPUESTO_REVISION = 75 * 60  # Oracle dispone de tres horas entre revisiones
-RESERVA_CONFIRMACION = 15 * 60  # dejar tiempo para confirmar tarifas y enviar avisos
+PRESUPUESTO_REVISION = 95 * 60  # hay tres horas entre revisiones; la alerta urgente sale antes
+RESERVA_CONFIRMACION = 20 * 60  # dejar tiempo para confirmar tarifas y enviar avisos
 PRESUPUESTO_SEGUNDA_FUENTE = 4 * 60
 CONSULTAR_SKYSCANNER = os.environ.get("CONSULTAR_SKYSCANNER", "false").lower() == "true"
 # ------------------------------------------------
@@ -378,6 +378,8 @@ def verificar_precios(page, vuelos, plazo, pendientes=()):
     for v in candidatos:
         if time.monotonic() >= plazo:
             break
+        if "reserva" in v:  # ya se intentó en esta misma revisión
+            continue
         completar_reserva(page, v)
         real = (cop(v["precio_real"]) if v.get("precio_real")
                 else "solo tiquetes separados (no cuenta)" if v.get("solo_separados") else "no se pudo leer")
@@ -604,7 +606,7 @@ def detalle(vuelos, estado):
         h_ida = real.get("hora_salida") or real.get("hora") or ""
         h_reg = f" {real['hora_regreso']}" if real.get("hora_regreso") else ""
         lineas += [
-            f"MEJOR PRECIO REAL: {cop(real['precio_real'])} COP en total ({cop(real['precio_real'] // PASAJEROS)} "
+            f"MEJOR PRECIO EN LA OPCIÓN DE RESERVA DE GOOGLE: {cop(real['precio_real'])} COP en total ({cop(real['precio_real'] // PASAJEROS)} "
             f"por persona), ida y vuelta en una sola reserva con {real['aerolinea']}",
             f"  sale {fecha_corta(real['salida'])} {h_ida} · regresa {fecha_corta(real['regreso'])}{h_reg} · "
             f"{real['noches']} noches",
@@ -753,7 +755,7 @@ def texto_recordatorio(vuelos, motivo=None):
     lineas = [f"Por qué te aviso: {motivo}.", ""] if motivo else []
     for i, v in enumerate(opciones, 1):
         precio = v.get("precio_real") or v["total"]
-        etiqueta = "precio real" if v.get("precio_real") else "desde"
+        etiqueta = "precio en Google Flights" if v.get("precio_real") else "desde"
         hora_ida = v.get("hora_salida") or v.get("hora") or ""
         horario = f"ida {hora_ida} · vuelta {v['hora_regreso']}" if v.get("hora_regreso") else f"sale {hora_ida}"
         lineas += [
@@ -775,8 +777,9 @@ def texto_recordatorio(vuelos, motivo=None):
 
 
 AYUDA_RESERVA = (
-    "El link abre Google Flights con la ida y la vuelta ya elegidas. El precio de este correo es el de la línea "
-    "\"Reservar con LATAM\" (o Avianca) · Compañía aérea: ida y vuelta en una sola compra en la web oficial. "
+    "El link abre Google Flights con la ida y la vuelta ya elegidas. El precio de este correo es el que Google "
+    "muestra en la opción \"Reservar con LATAM\" (o Avianca) · Compañía aérea. El total puede cambiar al "
+    "abrir la web oficial: compruébalo antes de pagar. "
     "Si arriba sale un \"precio total más bajo\" distinto, es de otra aerolínea (Delta vende los mismos vuelos "
     "de LATAM y cobra en dólares) o de \"Billetes separados\" (dos compras por aparte): el bot no los cuenta. "
     f"Tampoco Frontier: el bot solo busca vuelos directos de {' y '.join(AEROLINEAS.values())}."
@@ -807,7 +810,9 @@ def html_correo(intro, vuelos, con_grafica):
         borde = "#d4a900" if ideal else "#dfe5ec"
         fondo = "#fffdf4" if ideal else "#ffffff"
         color_precio = "#087f4e" if v.get("precio_real") else "#1f2937"
-        estado = ("PRECIO CONFIRMADO" if v.get("precio_real") else "PRECIO DESDE · POR CONFIRMAR")
+        estado = ("PRECIO RELEÍDO EN GOOGLE FLIGHTS" if v.get("confirmado") else
+                  "PRECIO MOSTRADO EN GOOGLE FLIGHTS" if v.get("precio_real") else
+                  "PRECIO DESDE · POR CONFIRMAR")
         nota_reserva = (f'<div style="color:#4b5563;font-size:12px;line-height:18px;margin-top:12px">'
                          f'✓ Abre la opción <b>“Reservar con {escape(v["aerolinea"])} · Compañía aérea”</b>. '
                          'No elijas otra aerolínea ni “Billetes separados”.</div>'
@@ -1019,6 +1024,7 @@ def main():
     estado.setdefault("revisiones_omitidas_pendientes", [])
     estado.setdefault("fechas_pendientes", [])
     estado.setdefault("reservas_pendientes", [])
+    estado.setdefault("precios_por_fecha", {})
 
     # Si el workflow no arrancó durante una franja, la siguiente ejecución lo detecta antes de
     # guardar su propia revisión. Se conserva como pendiente hasta que el aviso salga de verdad.
@@ -1030,6 +1036,8 @@ def main():
     plazo = time.monotonic() + PRESUPUESTO_REVISION
     fechas_sin_resultado = []
     vuelos, bloqueado = [], False
+    alerta_temprana = None
+    intentos_tempranos = 0
     with sync_playwright() as p:
         browser, page = abrir_navegador(p)
         pendientes = {tuple(f) for f in estado["fechas_pendientes"]}
@@ -1061,7 +1069,9 @@ def main():
         fechas_ordenadas = sorted(COMBINACIONES, key=lambda f: (
             f != FECHAS_IDEALES,
             mejores_skyscanner.get((f[0].isoformat(), f[1].isoformat()), float("inf")) >= UMBRAL_TOTAL,
+            estado["precios_por_fecha"].get(f"{f[0]}|{f[1]}", float("inf")) >= UMBRAL_TOTAL,
             (f[0].isoformat(), f[1].isoformat()) not in pendientes,
+            estado["precios_por_fecha"].get(f"{f[0]}|{f[1]}", float("inf")),
             f,
         ))
         for salida, regreso in fechas_ordenadas:
@@ -1086,6 +1096,30 @@ def main():
                 fechas_sin_resultado.append((salida, regreso))
             print(f"{salida} → {regreso}: {len(encontrados)} vuelos")
             vuelos += encontrados
+            if encontrados:
+                estado["precios_por_fecha"][f"{salida}|{regreso}"] = min(v["total"] for v in encontrados)
+            if (encontrados and alerta_temprana is None and intentos_tempranos < 2
+                    and vale_revisar(min(v["total"] for v in encontrados))):
+                # Confirmar pronto las fechas ideales o la primera fecha cercana prometedora.
+                intentos_tempranos += 1
+                verificar_precios(page, encontrados, min(plazo, time.monotonic() + 12 * 60))
+                confirmados = [v for v in encontrados if v.get("confirmado") and motivo_umbral(v["precio_real"])]
+                if confirmados:
+                    primero = min(confirmados, key=lambda v: v["precio_real"])
+                    tipo_fecha = "tus fechas ideales" if (salida, regreso) == FECHAS_IDEALES else "una fecha cercana"
+                    intro = (f"Precio leído dos veces en la opción de reserva de Google Flights para {tipo_fecha}. "
+                             "Comprueba el total final en la web oficial de la aerolínea antes de pagar. "
+                             "La revisión de las demás fechas sigue en curso; si aparece una mejor, te aviso de nuevo.")
+                    texto = intro + "\n\n" + texto_recordatorio(encontrados, motivo_umbral(primero["precio_real"]))
+                    asunto = (f"🔥 ¡Precio bueno! BOG→MCO {salida:%d/%m}–{regreso:%d/%m}: "
+                              f"{cop(primero['precio_real'])} COP "
+                              f"para {PASAJEROS} · {ahora:%d/%m %H:%M}")
+                    if dry_run:
+                        print(f"\n{asunto}\n{texto}")
+                    elif avisar(asunto, texto, texto, html_correo(intro, encontrados, False)):
+                        alerta_temprana = primero["precio_real"]
+                        estado["bajo_tope"] = True
+                        print(f"Aviso temprano enviado por {AVISAR_POR}")
             page.wait_for_timeout(random.randint(2000, 6000))  # ir despacio
 
         resumen = False
@@ -1229,6 +1263,10 @@ def main():
     fallo_aviso = False
     png = grafica_png(estado) if avisos and AVISAR_POR == "gmail" else None
     for asunto, texto, corto, cambios, intro_html in avisos:
+        if asunto.startswith("🔥") and alerta_temprana is not None and precio_alerta >= alerta_temprana:
+            estado.update(cambios)
+            print("La alerta de esta revisión ya salió al confirmar las fechas ideales.")
+            continue
         print(f"\n{asunto}\n\n{corto if AVISAR_POR == 'recordatorios' else texto}")
         if dry_run:
             continue

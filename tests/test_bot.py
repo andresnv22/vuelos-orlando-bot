@@ -111,6 +111,43 @@ class PruebaAlertas(unittest.TestCase):
         self.assertEqual(len(avisos), 1)
         self.assertIn("¡Precio bueno!", avisos[0])
 
+    def test_avisa_fechas_ideales_antes_del_barrido_completo(self):
+        otra = next(c for c in self.originales["COMBINACIONES"] if c != b.FECHAS_IDEALES)
+        b.COMBINACIONES.append(otra)
+        eventos = []
+
+        def buscar(page, salida, regreso):
+            eventos.append(("buscar", salida, regreso))
+            return self._buscar(page, salida, regreso)
+
+        b.buscar = buscar
+        b.avisar = lambda asunto, *resto: eventos.append(("avisar", asunto)) or True
+        self.revisar(self.umbral_total(0.94), self.umbral_total(0.98))
+        indice_aviso = next(i for i, e in enumerate(eventos) if e[0] == "avisar")
+        indice_otra = next(i for i, e in enumerate(eventos) if e == ("buscar", *otra))
+        self.assertLess(indice_aviso, indice_otra)
+
+    def test_actualiza_alerta_si_otra_fecha_resulta_mejor(self):
+        otra = next(c for c in self.originales["COMBINACIONES"] if c != b.FECHAS_IDEALES)
+        b.COMBINACIONES.append(otra)
+
+        def buscar(page, salida, regreso):
+            return ([{"salida": salida.isoformat(), "regreso": regreso.isoformat(),
+                      "noches": (regreso - salida).days, "aerolinea": "Avianca",
+                      "hora": "8:20 AM", "total": 9_900_000,
+                      "basica": False, "insight": None, "url": "https://ejemplo"}], None, False)
+
+        def completar(page, v):
+            v["reserva"] = "https://reserva"
+            v["precio_real"] = 9_900_000 if v["salida"] == b.FECHAS_IDEALES[0].isoformat() else 9_700_000
+
+        b.buscar = buscar
+        b.completar_reserva = completar
+        avisos = self.revisar(9_900_000, 9_900_000)
+        self.assertEqual(len(avisos), 2)
+        self.assertIn("9.900.000", avisos[0])
+        self.assertIn("9.700.000", avisos[1])
+
     def test_repite_en_cada_revision_mientras_siga_bajo_el_tope(self):
         for _ in range(3):
             self.assertEqual(len(self.revisar(self.umbral_total(0.94), self.umbral_total(0.98))), 1)
@@ -290,7 +327,7 @@ class PruebaCorreoYConfig(unittest.TestCase):
         html = b.html_correo("intro", [self.vuelo(*ideal, 9_000_000, 9_500_000)], False)
         self.assertIn("Ver y reservar en LATAM", html)
         self.assertIn("TUS FECHAS", html)
-        self.assertIn("PRECIO CONFIRMADO", html)
+        self.assertIn("PRECIO MOSTRADO EN GOOGLE FLIGHTS", html)
         self.assertIn(b.cop(9_500_000), html)
 
     def test_grafica_es_un_png(self):

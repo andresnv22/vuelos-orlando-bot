@@ -11,11 +11,11 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
   - solo vuelos **directos de Avianca y LATAM** (sin Frontier), para **4 pasajeros**, con precios en **COP**.
     El filtro va en la búsqueda misma: si Frontier entra, Google arma el "desde" de LATAM o Avianca con la
     vuelta en Frontier, que son tiquetes separados.
-- Cuando el precio está bajo el tope o cerca, abre la página de reserva y lee el **precio real que da la aerolínea**
+- Cuando el precio está bajo el tope o cerca, abre la opción de reserva de Google Flights y lee el **precio que Google muestra para reservar con la aerolínea**
   en la línea "Book with LATAM/Avianca · Airline" (ida y vuelta en una sola compra, para los 4). No cuenta
   "Separate tickets" ni otras aerolíneas que venden los mismos vuelos (Delta vende vuelos de LATAM en dólares).
   En cada fecha candidata compara **Avianca y LATAM** (si Google devolvió ambas). No se detiene con la primera
-  tarifa bajo el tope: confirma cada oferta candidata y avisa la mejor.
+  tarifa bajo el tope: relee cada oferta candidata y avisa la mejor encontrada.
   Si las fechas ideales no cargan, las intenta una vez más; las demás quedan pendientes para la próxima
   revisión. Si la página de reserva no carga, la intenta hasta 3 veces, cada una en
   una sesión nueva del navegador (si ya tiene el link, lo abre directo sin repetir la búsqueda).
@@ -25,7 +25,10 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
   de Skyscanner nunca activarían por sí solas una alerta de compra.
 - Antes de avisar, **vuelve a leer el precio** con el mismo link que va en el correo, en otra sesión. Avisa con
   esa segunda lectura y solo si también queda bajo el tope (el 11/11 Google mostró un rato $8.986.800 que a
-  los 15 minutos ya era $10.430.880). De la página que confirmó el precio queda una captura en `capturas/`.
+  los 15 minutos ya era $10.430.880). De la página que mostró el precio queda una captura en `capturas/`.
+- Si una fecha temprana muestra un precio bajo el tope en dos lecturas, avisa enseguida y sigue buscando.
+  Si otra fecha resulta mejor, envía una actualización. El precio final se debe comprobar en la web oficial
+  antes de pagar; Google Flights no prueba el total en el checkout de la aerolínea.
 - Manda un correo con diseño, botones para **reservar en la web oficial** de Avianca o LATAM, el link a
   **la misma búsqueda que hizo el bot** y una **gráfica** de cómo ha ido el precio (el "desde" de la búsqueda y, cuando se revisó, el precio real).
 
@@ -33,7 +36,7 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
 
 | Correo | Cuándo |
 |---|---|
-| 🔥 **¡Precio bueno!** | El precio real en la aerolínea, ida y vuelta en una sola reserva para los 4, queda por debajo del tope (menos de $10.000.000). Llega en cada revisión (cada 3 horas) mientras siga así. El precio "desde" de la búsqueda nunca basta, y el real se lee dos veces. |
+| 🔥 **¡Precio bueno!** | La opción de Google Flights para comprar ida y vuelta con Avianca o LATAM para los 4 queda por debajo del tope (menos de $10.000.000) en dos lecturas. El aviso sale en cuanto se verifica una fecha y se actualiza si aparece una mejor; vuelve a llegar en la siguiente revisión si sigue bajo el tope. Comprueba el total final en la web oficial. |
 | ⬆️ **Subió el precio** | Una sola vez, cuando venía avisando y el precio real ya no está bajo el tope. Después no llega nada hasta que vuelva a bajar. |
 | ✈️ **Resumen del día** | A las 6pm, si ese día no salió otro aviso: el precio real más barato del día, para saber que el bot sigue vivo aunque el precio esté sobre el tope. |
 | ⚠️ **No se pudo revisar** / **no pude confirmar el precio real** | Google no devolvió resultados, o la página de la aerolínea no mostró el precio de una opción que en la búsqueda sale bajo el tope (máximo uno al día). |
