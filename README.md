@@ -16,12 +16,13 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
   "Separate tickets" ni otras aerolíneas que venden los mismos vuelos (Delta vende vuelos de LATAM en dólares).
   En cada fecha candidata compara **Avianca y LATAM** (si Google devolvió ambas). No se detiene con la primera
   tarifa bajo el tope: confirma cada oferta candidata y avisa la mejor.
-  Si una fecha no carga, lo intenta una vez más; si la página de reserva no carga, hasta 3 veces, cada una en
+  Si las fechas ideales no cargan, las intenta una vez más; las demás quedan pendientes para la próxima
+  revisión. Si la página de reserva no carga, la intenta hasta 3 veces, cada una en
   una sesión nueva del navegador (si ya tiene el link, lo abre directo sin repetir la búsqueda).
-- Contrasta las fechas con **Skyscanner** para cuatro viajeros. Solo toma como referencia opciones con
-  ambos trayectos directos en Avianca o ambos en LATAM; descarta combinaciones con Frontier
-  y precios de un solo pasajero. La cotización de Skyscanner ayuda a priorizar fechas, pero no activa
-  una alerta de compra hasta que el bot confirme el precio de la aerolínea en la reserva.
+- La integración opcional con **Skyscanner** comprueba cuatro viajeros y descarta escalas o combinaciones
+  con Frontier. Está desactivada en Oracle: su página presenta un CAPTCHA al navegador del servidor.
+  Una segunda fuente automática fiable requiere acceso a una API de tarifas autorizada. Las referencias
+  de Skyscanner nunca activarían por sí solas una alerta de compra.
 - Antes de avisar, **vuelve a leer el precio** con el mismo link que va en el correo, en otra sesión. Avisa con
   esa segunda lectura y solo si también queda bajo el tope (el 11/11 Google mostró un rato $8.986.800 que a
   los 15 minutos ya era $10.430.880). De la página que confirmó el precio queda una captura en `capturas/`.

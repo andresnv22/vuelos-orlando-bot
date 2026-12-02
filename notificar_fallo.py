@@ -1,4 +1,4 @@
-"""Envía una alerta mínima cuando GitHub no pudo completar una revisión.
+"""Envía una alerta mínima cuando Oracle no pudo completar una revisión.
 
 No importa bot_vuelos ni Playwright a propósito: también debe poder avisar si falló la
 instalación de Chromium o de las dependencias antes de que el bot arranque.
@@ -23,8 +23,9 @@ def main():
     mensaje["From"] = usuario
     mensaje["To"] = destinatario
     mensaje.set_content(
-        "La última ejecución programada del bot falló antes de terminar. "
-        "Revisa la corrida de GitHub Actions; el bot intentará ejecutarse otra vez en la próxima franja."
+        "La última ejecución del bot terminó con error. "
+        "Revisa los registros de vuelos-bot.service en Oracle; "
+        "el bot intentará ejecutarse otra vez en la próxima franja."
     )
     for puerto in (465, 587):
         try:

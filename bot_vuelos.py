@@ -58,6 +58,7 @@ HORAS_REVISION = (6, 9, 12, 15, 18, 21)
 PRESUPUESTO_REVISION = 75 * 60  # Oracle dispone de tres horas entre revisiones
 RESERVA_CONFIRMACION = 15 * 60  # dejar tiempo para confirmar tarifas y enviar avisos
 PRESUPUESTO_SEGUNDA_FUENTE = 4 * 60
+CONSULTAR_SKYSCANNER = os.environ.get("CONSULTAR_SKYSCANNER", "false").lower() == "true"
 # ------------------------------------------------
 
 # Primero tus fechas, después las cercanas.
@@ -337,9 +338,9 @@ def candidatos_verificacion(vuelos, pendientes=()):
         por_fecha.setdefault((v["salida"], v["regreso"]), []).append(v)
     fechas_pendientes = {(v["salida"], v["regreso"]) for v in pendientes}
     fechas = sorted(por_fecha, key=lambda fecha: (
-        fecha not in fechas_pendientes,
         fecha != (FECHAS_IDEALES[0].isoformat(), FECHAS_IDEALES[1].isoformat()),
-        min(abs(v["total"] - UMBRAL_TOTAL) for v in por_fecha[fecha]),
+        min(v["total"] for v in por_fecha[fecha]) >= UMBRAL_TOTAL,
+        fecha not in fechas_pendientes,
         min(v["total"] for v in por_fecha[fecha]), fecha,
     ))
     seleccionadas = [fecha for fecha in fechas if any(vale_revisar(v["total"]) for v in por_fecha[fecha])]
@@ -374,8 +375,6 @@ def verificar_precios(page, vuelos, plazo, pendientes=()):
     todas las segundas lecturas confirmadas.
     """
     candidatos = candidatos_verificacion(vuelos, pendientes)
-    pendientes_clave = {(v["salida"], v["regreso"], v["aerolinea"]) for v in pendientes}
-    candidatos.sort(key=lambda v: (v["salida"], v["regreso"], v["aerolinea"]) not in pendientes_clave)
     for v in candidatos:
         if time.monotonic() >= plazo:
             break
@@ -1037,7 +1036,7 @@ def main():
         estado["comparacion_skyscanner"] = None
         cotizaciones_skyscanner = []
         plazo_segunda_fuente = min(plazo - RESERVA_CONFIRMACION, time.monotonic() + PRESUPUESTO_SEGUNDA_FUENTE)
-        for salida, regreso in COMBINACIONES:
+        for salida, regreso in COMBINACIONES if CONSULTAR_SKYSCANNER else ():
             if salida <= ahora.date() or time.monotonic() >= plazo_segunda_fuente:
                 continue
             opciones = skyscanner.buscar(page, salida, regreso, PASAJEROS)

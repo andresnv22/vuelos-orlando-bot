@@ -338,6 +338,16 @@ class PruebaVigilancia(unittest.TestCase):
         self.assertEqual([(v["salida"], v["aerolinea"]) for v in candidatos],
                          [(ideal[0], "LATAM"), (ideal[0], "Avianca"), (otra[0], "LATAM")])
 
+    def test_una_reserva_pendiente_no_desplaza_las_fechas_ideales(self):
+        ideal = [d.isoformat() for d in b.FECHAS_IDEALES]
+        otra = [d.isoformat() for d in b.COMBINACIONES[1]]
+        vuelos = [
+            {"salida": ideal[0], "regreso": ideal[1], "aerolinea": "Avianca", "total": 9_985_920},
+            {"salida": otra[0], "regreso": otra[1], "aerolinea": "LATAM", "total": 10_500_000},
+        ]
+        pendientes = [{"salida": otra[0], "regreso": otra[1], "aerolinea": "LATAM"}]
+        self.assertEqual(b.candidatos_verificacion(vuelos, pendientes)[0]["salida"], ideal[0])
+
     def test_detecta_una_franja_omitida_al_cerrar(self):
         estado = {"revisiones": [{"fecha": "2026-11-03T06:02", "mejor": 9_000_000}]}
         omitidas = b.revisiones_omitidas(estado, datetime(2026, 11, 3, 12, 0))
