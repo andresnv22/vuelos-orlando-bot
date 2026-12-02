@@ -1,9 +1,9 @@
 """Bot de precios: vuelos directos Bogotá (BOG) -> Orlando (MCO), diciembre 2026.
 
 Revisa en Google Flights varias combinaciones de fechas (mínimo 4 noches),
-solo vuelos directos de Avianca y LATAM (sin Frontier), precios en COP para 4 adultos.
-Solo manda correo cuando el precio real en la aerolínea (ida y vuelta en una sola reserva,
-para todos) queda por debajo de UMBRAL_TOTAL, y lo repite en cada revisión mientras siga así.
+solo vuelos directos de las aerolíneas configuradas (sin Frontier), precios en COP para 4 adultos.
+Avisa si el precio de Google Flights para una reserva conjunta con un vendedor permitido,
+releído para los cuatro, queda por debajo de UMBRAL_TOTAL; también reporta fallas y resúmenes.
 Avisa una vez cuando el precio vuelve a subir, y manda un resumen diario (6pm) si ese día no hubo
 otros avisos, para que sepas que sigue vivo aunque el precio esté sobre el tope.
 
@@ -49,8 +49,8 @@ PASAJEROS = CONFIG["pasajeros"]  # el joven de 17 paga tarifa de adulto
 FECHAS_IDEALES = tuple(date.fromisoformat(f) for f in CONFIG["fechas_ideales"])
 FLEXIBILIDAD_DIAS = CONFIG["flexibilidad_dias"]  # días antes o después, en la ida y en la vuelta
 NOCHES_MIN, NOCHES_MAX = CONFIG["noches_min"], CONFIG["noches_max"]
-# Solo se buscan estas aerolíneas (código IATA: nombre en Google). Sin Frontier: si entra en la búsqueda,
-# Google arma el "desde" de LATAM o Avianca con la vuelta en Frontier, que son tiquetes separados.
+# Solo se buscan estas aerolíneas (código IATA: nombre en Google). El filtro de
+# cero escalas se aplica a ambos tramos. Delta también puede vender vuelos de LATAM.
 AEROLINEAS = CONFIG["aerolineas"]
 UMBRAL_TOTAL = CONFIG["umbral_total_cop"]  # COP ida y vuelta para todos: avisa si el precio queda por debajo
 MARGEN_DESDE = 1.10  # el "desde" puede superar al precio final: comprobar también ofertas cercanas
@@ -274,7 +274,9 @@ def buscar(page, salida, regreso):
         m = ETIQUETA.search(et or "")
         if not m:
             continue
-        aerolinea = m.group("aerolinea")
+        aerolinea = {"Delta Air Lines": "Delta", "Delta AirLines": "Delta"}.get(
+            m.group("aerolinea"), m.group("aerolinea")
+        )
         if aerolinea not in AEROLINEAS.values():  # por si Google no aplica el filtro de aerolíneas
             continue
         clave = (aerolinea, m.group("hora"))
@@ -311,13 +313,17 @@ def es_ideal(v):
     return (v["salida"], v["regreso"]) == (FECHAS_IDEALES[0].isoformat(), FECHAS_IDEALES[1].isoformat())
 
 
-def mejores_por_fecha_y_aerolinea(vuelos):
-    """El vuelo inicial más barato de cada aerolínea para cada par de fechas.
+def vendedor_de(v):
+    return v.get("vendedor") or v["aerolinea"]
 
-    Google puede mostrar varios horarios de la misma aerolínea. Para comparar Avianca con
-    LATAM de forma útil se abre solo el mejor horario de cada una, nunca se descarta una
-    aerolínea solo porque la otra salió más barata en la búsqueda inicial.
-    """
+
+def nombres_aerolineas():
+    nombres = list(AEROLINEAS.values())
+    return ", ".join(nombres[:-1]) + " y " + nombres[-1] if len(nombres) > 1 else nombres[0]
+
+
+def mejores_por_fecha_y_aerolinea(vuelos):
+    """El vuelo inicial más barato de cada aerolínea para cada par de fechas."""
     mejores = {}
     for v in vuelos:
         clave = (v["salida"], v["regreso"], v["aerolinea"])
@@ -327,12 +333,7 @@ def mejores_por_fecha_y_aerolinea(vuelos):
 
 
 def candidatos_verificacion(vuelos, pendientes=()):
-    """Devuelve las dos aerolíneas de cada fecha candidata, con las fechas ideales primero.
-
-    Cada fecha que amerita validar compara Avianca y LATAM si Google devolvió ambas. Si una de
-    las dos parece una ganga, también se abre la otra: así la mejor tarifa confirmada no depende
-    del precio "desde" de Google ni queda oculta por un límite arbitrario de fechas.
-    """
+    """Devuelve las aerolíneas de cada fecha candidata, con las fechas ideales primero."""
     por_fecha = {}
     for v in mejores_por_fecha_y_aerolinea(vuelos):
         por_fecha.setdefault((v["salida"], v["regreso"]), []).append(v)
@@ -423,8 +424,11 @@ def leer_precio(page, v):
     recargado = False
     for _ in range(12):  # los precios de la aerolínea tardan unos segundos en cargar
         cerrar_consentimiento(page)
-        precio, separados = precio_ida_vuelta(page.inner_text("body", timeout=5000), v["aerolinea"])
+        precio, vendedor, separados = mejor_opcion_reserva(
+            page.inner_text("body", timeout=5000), [v["vendedor"]] if v.get("vendedor") else AEROLINEAS.values()
+        )
         if precio:
+            v["vendedor"] = vendedor
             return precio, False
         if hay_visible(page, page.get_by_text(OOPS)):
             if not recargado and intentar_recargar_oops(page):
@@ -475,11 +479,12 @@ def confirmar_bajo_tope(page, vuelos):
             print(f"  segunda lectura {v['aerolinea']} {v['salida']} → {v['regreso']}: {cop(primero)}, después {despues}")
 
 
-def precio_ida_vuelta(texto, aerolinea):
-    """Del texto de la página de reserva de Google, el precio de la reserva de ida y vuelta JUNTA
-    con la aerolínea ("Book with Avianca · COP ..."). Las opciones de "Separate tickets" (dos
-    tiquetes por aparte) y las de otras aerolíneas (p. ej. Delta, que vende vuelos de LATAM en dólares)
-    no cuentan. Devuelve (precio o None, si solo había tiquetes separados)."""
+def mejor_opcion_reserva(texto, vendedores):
+    """Menor precio COP de una compra conjunta con un vendedor permitido.
+
+    El vuelo ya se filtró como directo en ambos sentidos. Un vuelo LATAM puede venderse por
+    Delta; para la segunda lectura se conserva el mismo vendedor que dio el primer precio.
+    """
     # Verificar que el precio aplique a todos los pasajeros (en inglés o español, adultos/pasajeros/viajeros)
     valido_pasajeros = bool(
         re.search(
@@ -489,22 +494,34 @@ def precio_ida_vuelta(texto, aerolinea):
         )
     )
     if not valido_pasajeros:
-        return None, False
+        return None, None, False
 
     separados = False
+    opciones = []
     bloques = re.split(r"(?:Book with |Reservar con |Reservar en )", texto, flags=re.I)[1:]
     for opcion in bloques:
         bloque = opcion[:400]
         if any(sep in bloque for sep in ("Separate tickets", "Billetes separados", "Tiquetes separados")):
             separados = True
             continue
-        if re.match(rf"{re.escape(aerolinea)}\s*(?:Airline|Airlines|Aerolínea|Compañía aérea)?", bloque, re.I):
+        for vendedor in vendedores:
+            if not re.match(rf"{re.escape(vendedor)}(?:\s*(?:Airline|Airlines|Aerolínea|Compañía aérea))?(?=\s|COP|$)", bloque, re.I):
+                continue
             m = re.search(r"COP\s*([\d.,\xa0]+)", bloque)
             if m:
                 limpio = re.sub(r"[.,\s\xa0]", "", m.group(1))
                 if limpio.isdigit():
-                    return int(limpio), False
-    return None, separados
+                    opciones.append((int(limpio), vendedor))
+    if opciones:
+        precio, vendedor = min(opciones)
+        return precio, vendedor, False
+    return None, None, separados
+
+
+def precio_ida_vuelta(texto, aerolinea):
+    """Compatibilidad para leer el precio de un solo vendedor en las pruebas."""
+    precio, _, separados = mejor_opcion_reserva(texto, [aerolinea])
+    return precio, separados
 
 
 def link_reserva_google(page, v):
@@ -597,7 +614,7 @@ def detalle(vuelos, estado):
     vuelos = sorted(vuelos, key=lambda v: v["total"])
     mejor = vuelos[0]
     lineas = [
-        f"Vuelos DIRECTOS Bogotá → Orlando · {PASAJEROS} adultos · ida y vuelta · solo {' y '.join(AEROLINEAS.values())}",
+        f"Vuelos DIRECTOS Bogotá → Orlando · {PASAJEROS} adultos · ida y vuelta · solo {nombres_aerolineas()}",
         f"Revisado: {datetime.now():%d/%m/%Y %H:%M}",
         "",
     ]
@@ -607,7 +624,8 @@ def detalle(vuelos, estado):
         h_reg = f" {real['hora_regreso']}" if real.get("hora_regreso") else ""
         lineas += [
             f"MEJOR PRECIO EN LA OPCIÓN DE RESERVA DE GOOGLE: {cop(real['precio_real'])} COP en total ({cop(real['precio_real'] // PASAJEROS)} "
-            f"por persona), ida y vuelta en una sola reserva con {real['aerolinea']}",
+            f"por persona), ida y vuelta en una sola reserva vendida por {vendedor_de(real)} "
+            f"(vuelo {real['aerolinea']})",
             f"  sale {fecha_corta(real['salida'])} {h_ida} · regresa {fecha_corta(real['regreso'])}{h_reg} · "
             f"{real['noches']} noches",
             "",
@@ -657,13 +675,13 @@ def detalle(vuelos, estado):
         )
         if v.get("precio_real"):
             lineas.append(
-                f"   Precio real ida y vuelta en una sola reserva con {v['aerolinea']}: {cop(v['precio_real'])} "
+                f"   Precio en Google para ida y vuelta en una sola reserva con {vendedor_de(v)}: {cop(v['precio_real'])} "
                 f"({cop(v['precio_real'] // PASAJEROS)} por persona)"
             )
         if v.get("reserva"):
-            lineas.append(f"   Ida y vuelta ya elegidas → botón \"Reservar con {v['aerolinea']}\" "
-                          f"(no Delta ni \"Billetes separados\"): {v['reserva']}")
-        lineas.append(f"   La búsqueda que hizo el bot (solo directos de {' y '.join(AEROLINEAS.values())}): "
+            lineas.append(f"   Ida y vuelta ya elegidas → botón \"Reservar con {vendedor_de(v)}\" "
+                          f"(no \"Billetes separados\"): {v['reserva']}")
+        lineas.append(f"   La búsqueda que hizo el bot (solo directos de {nombres_aerolineas()}): "
                       f"{en_espanol(v['url'])}")
         if "latam" in v["aerolinea"].lower():
             lineas.append(f"   Buscar en latam.com (fechas y 4 pasajeros ya puestos): {link_latam(v)}")
@@ -763,7 +781,7 @@ def texto_recordatorio(vuelos, motivo=None):
             f"{fecha_corta(v['salida'])} → {fecha_corta(v['regreso'])} "
             f"({v['noches']} noches) · {horario}",
             f"   {cop(precio)} ida y vuelta para los {PASAJEROS} ({etiqueta}) · {cop(precio // PASAJEROS)} c/u",
-            *([f"   Ida y vuelta en una sola reserva con {v['aerolinea']} (no son tiquetes separados)"]
+            *([f"   Ida y vuelta en una sola reserva vendida por {vendedor_de(v)} (vuelo {v['aerolinea']}; no son tiquetes separados)"]
               if v.get("precio_real") else []),
             f"   Reservar: {v.get('reserva') or en_espanol(v['url'])}",
             "",
@@ -778,11 +796,11 @@ def texto_recordatorio(vuelos, motivo=None):
 
 AYUDA_RESERVA = (
     "El link abre Google Flights con la ida y la vuelta ya elegidas. El precio de este correo es el que Google "
-    "muestra en la opción \"Reservar con LATAM\" (o Avianca) · Compañía aérea. El total puede cambiar al "
+    "muestra en la opción de reserva del vendedor indicado en cada vuelo. El total puede cambiar al "
     "abrir la web oficial: compruébalo antes de pagar. "
-    "Si arriba sale un \"precio total más bajo\" distinto, es de otra aerolínea (Delta vende los mismos vuelos "
-    "de LATAM y cobra en dólares) o de \"Billetes separados\" (dos compras por aparte): el bot no los cuenta. "
-    f"Tampoco Frontier: el bot solo busca vuelos directos de {' y '.join(AEROLINEAS.values())}."
+    "Si arriba sale un \"precio total más bajo\" distinto, puede ser de otro vendedor o de "
+    "\"Billetes separados\" (dos compras por aparte): el bot solo cuenta compras conjuntas en COP. "
+    f"Tampoco Frontier: el bot solo busca vuelos directos de {nombres_aerolineas()}."
 )
 
 
@@ -801,7 +819,7 @@ def html_correo(intro, vuelos, con_grafica):
     filas = ""
     for v in opciones:
         precio = v.get("precio_real") or v["total"]
-        etiqueta = ("ida y vuelta en una sola reserva con " + escape(v["aerolinea"]) if v.get("precio_real")
+        etiqueta = ("ida y vuelta en una sola reserva con " + escape(vendedor_de(v)) if v.get("precio_real")
                     else "desde (sin confirmar en la aerolínea)")
         ideal = es_ideal(v)
         estrella = ('<div style="display:inline-block;background:#fff3cd;color:#805b00;border-radius:999px;'
@@ -814,8 +832,8 @@ def html_correo(intro, vuelos, con_grafica):
                   "PRECIO MOSTRADO EN GOOGLE FLIGHTS" if v.get("precio_real") else
                   "PRECIO DESDE · POR CONFIRMAR")
         nota_reserva = (f'<div style="color:#4b5563;font-size:12px;line-height:18px;margin-top:12px">'
-                         f'✓ Abre la opción <b>“Reservar con {escape(v["aerolinea"])} · Compañía aérea”</b>. '
-                         'No elijas otra aerolínea ni “Billetes separados”.</div>'
+                         f'✓ Abre la opción <b>“Reservar con {escape(vendedor_de(v))} · Compañía aérea”</b>. '
+                         'No elijas “Billetes separados”.</div>'
                          if v.get("precio_real") else
                          '<div style="color:#6b7280;font-size:12px;line-height:18px;margin-top:12px">'
                          'El bot encontró este precio inicial, pero no logró confirmarlo aún en la aerolínea.</div>')
@@ -837,9 +855,9 @@ def html_correo(intro, vuelos, con_grafica):
           <div style="display:inline-block;background:#eaf8f0;color:#087f4e;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:bold;letter-spacing:.4px">{estado}</div>
           <div style="font-size:25px;line-height:32px;color:{color_precio};font-weight:bold;margin:7px 0 2px">{cop(precio)} <span style="font-size:12px;font-weight:normal;color:#4b5563">COP</span></div>
           <div style="color:#4b5563;font-size:13px;line-height:20px;margin-bottom:14px">Ida y vuelta para {PASAJEROS} personas · {cop(precio // PASAJEROS)} por persona<br><span style="color:#6b7280">{etiqueta}</span></div>
-          <a href="{escape(v.get('reserva') or en_espanol(v['url']))}" style="display:inline-block;background:#0759c7;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;font-size:14px">Ver y reservar en {escape(v['aerolinea'])} →</a>
+          <a href="{escape(v.get('reserva') or en_espanol(v['url']))}" style="display:inline-block;background:#0759c7;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;font-size:14px">Ver y reservar con {escape(vendedor_de(v))} →</a>
           {nota_reserva}
-          <div style="font-size:12px;margin-top:10px"><a href="{escape(en_espanol(v['url']))}" style="color:#0759c7;text-decoration:underline">Ver búsqueda filtrada</a> <span style="color:#6b7280">· solo directos de {' y '.join(AEROLINEAS.values())}</span></div>
+          <div style="font-size:12px;margin-top:10px"><a href="{escape(en_espanol(v['url']))}" style="color:#0759c7;text-decoration:underline">Ver búsqueda filtrada</a> <span style="color:#6b7280">· solo directos de {nombres_aerolineas()}</span></div>
         </div>"""
     comparacion = sorted(
         mejores_por_fecha_y_aerolinea(vuelos),
@@ -868,7 +886,7 @@ def html_correo(intro, vuelos, con_grafica):
   {filas}
   <div style="font-size:12px;line-height:18px;color:#526071;background:#f7f9fc;border-left:3px solid #86bff4;padding:11px 12px;margin-top:18px">{escape(AYUDA_RESERVA)}</div>
   {grafica}
-  <h3 style="margin:24px 0 8px;font-size:16px">Comparación Avianca y LATAM por fecha</h3>
+  <h3 style="margin:24px 0 8px;font-size:16px">Comparación de aerolíneas por fecha</h3>
   <table width="100%" role="presentation" style="border-collapse:collapse;font-size:13px">{combos}</table>
   <p style="font-size:12px;line-height:18px;color:#6b7280;margin:24px 0 0">Tu tope: menos de {cop(UMBRAL_TOTAL)} COP ida y vuelta para los {PASAJEROS}. Precios totales con impuestos; maletas facturadas aparte. Compra solo en la web oficial de la aerolínea.</p>
   </div></div></body></html>"""

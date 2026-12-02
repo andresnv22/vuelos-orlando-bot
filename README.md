@@ -8,14 +8,15 @@ depende de que ningún computador esté prendido ni de que GitHub Actions se dig
 
 - Cada 3 horas, de 6am a 9pm hora de Colombia, busca en Google Flights:
   - las **fechas ideales** (22 → 27 dic) y las cercanas (hasta 2 días antes o después, de 4 a 7 noches);
-  - solo vuelos **directos de Avianca y LATAM** (sin Frontier), para **4 pasajeros**, con precios en **COP**.
-    El filtro va en la búsqueda misma: si Frontier entra, Google arma el "desde" de LATAM o Avianca con la
-    vuelta en Frontier, que son tiquetes separados.
+  - solo vuelos **directos de Avianca, LATAM, Delta y Emirates** (sin Frontier), para **4 pasajeros**,
+    con precios en **COP**. El filtro de cero escalas va en ambos tramos.
 - Cuando el precio está bajo el tope o cerca, abre la opción de reserva de Google Flights y lee el **precio que Google muestra para reservar con la aerolínea**
-  en la línea "Book with LATAM/Avianca · Airline" (ida y vuelta en una sola compra, para los 4). No cuenta
-  "Separate tickets" ni otras aerolíneas que venden los mismos vuelos (Delta vende vuelos de LATAM en dólares).
-  En cada fecha candidata compara **Avianca y LATAM** (si Google devolvió ambas). No se detiene con la primera
-  tarifa bajo el tope: relee cada oferta candidata y avisa la mejor encontrada.
+  en la línea "Book with [vendedor] · Airline" (ida y vuelta en una sola compra, para los 4). No cuenta
+  "Separate tickets". En cada fecha candidata compara las aerolíneas directas disponibles y las opciones
+  de reserva conjunta que Google muestra en COP. Delta puede vender un vuelo operado por LATAM; el correo
+  distingue operador y vendedor. Relee la oferta del mismo vendedor antes de avisar.
+  Emirates solo entra si Google muestra un vuelo BOG–MCO directo o una venta conjunta de un vuelo directo
+  elegible; no se permiten conexiones por Miami.
   Si las fechas ideales no cargan, las intenta una vez más; las demás quedan pendientes para la próxima
   revisión. Si la página de reserva no carga, la intenta hasta 3 veces, cada una en
   una sesión nueva del navegador (si ya tiene el link, lo abre directo sin repetir la búsqueda).
@@ -52,7 +53,7 @@ Todo está en [`config.json`](config.json); no hace falta tocar el código:
 | `fechas_ideales` | Salida y regreso que de verdad quieren. |
 | `flexibilidad_dias` | Cuántos días antes o después se aceptan, en la ida y en la vuelta. |
 | `noches_min`, `noches_max` | Duración aceptable del viaje. |
-| `aerolineas` | Aerolíneas que se buscan: código IATA y nombre como sale en Google (`AV` Avianca, `LA` LATAM). |
+| `aerolineas` | Aerolíneas que se buscan: `AV` Avianca, `LA` LATAM, `DL` Delta, `EK` Emirates. |
 | `umbral_total_cop` | Tope del precio ida y vuelta **para todos**: se avisa si queda por debajo (hoy 10.000.000). |
 
 El bot se apaga solo el día antes de la última salida posible (23 dic) y el timer sigue ahí sin hacer nada;

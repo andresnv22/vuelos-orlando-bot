@@ -325,7 +325,7 @@ class PruebaCorreoYConfig(unittest.TestCase):
     def test_correo_html_tiene_botones_y_marca_tus_fechas(self):
         ideal = [d.isoformat() for d in b.FECHAS_IDEALES]
         html = b.html_correo("intro", [self.vuelo(*ideal, 9_000_000, 9_500_000)], False)
-        self.assertIn("Ver y reservar en LATAM", html)
+        self.assertIn("Ver y reservar con LATAM", html)
         self.assertIn("TUS FECHAS", html)
         self.assertIn("PRECIO MOSTRADO EN GOOGLE FLIGHTS", html)
         self.assertIn(b.cop(9_500_000), html)
@@ -344,7 +344,7 @@ class PruebaCorreoYConfig(unittest.TestCase):
         avianca["aerolinea"] = "Avianca"
         latam = self.vuelo(*ideal, 9_200_000)
         html = b.html_correo("intro", [avianca, latam], False)
-        self.assertIn("Comparación Avianca y LATAM por fecha", html)
+        self.assertIn("Comparación de aerolíneas por fecha", html)
         self.assertIn("Avianca", html)
         self.assertIn("LATAM", html)
 
@@ -402,12 +402,14 @@ class PruebaVigilancia(unittest.TestCase):
 
 
 class PruebaBusqueda(unittest.TestCase):
-    def test_busca_solo_directos_de_avianca_y_latam_para_los_4(self):
+    def test_busca_solo_directos_de_las_cuatro_aerolineas_para_los_4(self):
         tfs = b.url_busqueda(*b.FECHAS_IDEALES).split("tfs=")[1].split("&")[0]
         datos = base64.urlsafe_b64decode(tfs + "=" * (-len(tfs) % 4))
         self.assertEqual(datos.count(b"\x28\x00"), 2)  # máximo 0 escalas, en la ida y en la vuelta
         self.assertEqual(datos.count(b"\x32\x02AV"), 2)
         self.assertEqual(datos.count(b"\x32\x02LA"), 2)
+        self.assertEqual(datos.count(b"\x32\x02DL"), 2)
+        self.assertEqual(datos.count(b"\x32\x02EK"), 2)
         self.assertNotIn(b"F9", datos)  # Frontier
         self.assertEqual(datos.count(b"\x40\x01"), b.PASAJEROS)  # adultos
         self.assertIn(b"2026-12-22", datos)
@@ -419,6 +421,10 @@ class PruebaBusqueda(unittest.TestCase):
             "Nonstop flight with Frontier. Leaves El Dorado International Airport at 3:20 PM on Tuesday",
             "From 9517440 Colombian pesos round trip total. Nonstop flight with LATAM. Operated by Latam Airlines "
             "Colombia. Leaves El Dorado International Airport at 10:35 AM on Wednesday",
+            "From 9380000 Colombian pesos round trip total. Nonstop flight with Delta Air Lines. "
+            "Operated by LATAM. Leaves El Dorado International Airport at 9:00 AM on Wednesday",
+            "From 9450000 Colombian pesos round trip total. Nonstop flight with Emirates. "
+            "Leaves El Dorado International Airport at 5:00 PM on Wednesday",
         ]
 
         class Pagina(_Falso):
@@ -443,7 +449,8 @@ class PruebaBusqueda(unittest.TestCase):
                 return ""
 
         vuelos, _, _ = b.buscar(Pagina(), *b.FECHAS_IDEALES)
-        self.assertEqual([(v["aerolinea"], v["total"]) for v in vuelos], [("LATAM", 9_517_440)])
+        self.assertEqual([(v["aerolinea"], v["total"]) for v in vuelos],
+                         [("LATAM", 9_517_440), ("Delta", 9_380_000), ("Emirates", 9_450_000)])
 
 
 class _Visibles:
@@ -560,6 +567,17 @@ class PruebaPaginaDeReserva(unittest.TestCase):
 
     def test_no_cuenta_el_precio_de_delta_aunque_sea_el_mas_bajo(self):
         self.assertEqual(b.precio_ida_vuelta(self.CON_DELTA, "LATAM"), (9_461_400, False))
+
+    def test_compara_delta_como_vendedor_de_vuelo_directo_latam(self):
+        self.assertEqual(b.mejor_opcion_reserva(self.CON_DELTA, b.AEROLINEAS.values()),
+                         (9_256_091, "Delta", False))
+        self.assertEqual(b.mejor_opcion_reserva(self.CON_DELTA, ["Delta"]),
+                         (9_256_091, "Delta", False))
+
+    def test_emirates_solo_cuenta_si_ofrece_reserva_conjunta_en_cop(self):
+        texto = "4 passengers\nBook with EmiratesAirline\nCOP 9,100,000\nContinue\n"
+        self.assertEqual(b.mejor_opcion_reserva(texto, b.AEROLINEAS.values()),
+                         (9_100_000, "Emirates", False))
 
     def test_no_lee_un_precio_que_no_sea_para_los_4(self):
         texto = self.JUNTA.replace("for 4 adults", "for 1 adult")

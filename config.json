@@ -9,7 +9,9 @@
   "noches_max": 7,
   "aerolineas": {
     "AV": "Avianca",
-    "LA": "LATAM"
+    "LA": "LATAM",
+    "DL": "Delta",
+    "EK": "Emirates"
   },
   "umbral_total_cop": 10000000
 }
